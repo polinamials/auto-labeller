@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dataset-auto-labeller"
+version = "0.2.0"
+requires-python = ">=3.11"
+dependencies = ["PySide6>=6.8,<7", "Pillow>=11", "requests>=2.32"]
+
+[project.optional-dependencies]
+sam = ["torch>=2.7", "torchvision>=0.22", "transformers>=5.0,<6"]
+test = ["pytest>=8", "pytest-qt>=4.4"]
+
+[project.scripts]
+dataset-labeller = "auto_labeller.app:main"
+screw-labeller = "auto_labeller.app:main"
+
+[tool.setuptools.package-data]
+auto_labeller = ["qml/*.qml", "assets/icons/*.svg", "assets/icons/LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+qt_api = "pyside6"
+
+[tool.setuptools.packages.find]
+include = ["auto_labeller*"]

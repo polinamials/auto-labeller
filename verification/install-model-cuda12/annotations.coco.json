@@ -1,0 +1,103 @@
+{
+  "images": [
+    {
+      "id": 264919235708821,
+      "file_name": "screw-264919235708821-bb7b09072d39.jpg",
+      "width": 1024,
+      "height": 709
+    }
+  ],
+  "annotations": [
+    {
+      "id": 1,
+      "image_id": 264919235708821,
+      "category_id": 1,
+      "bbox": [
+        366.5,
+        262.0,
+        329.0,
+        396.0
+      ],
+      "area": 130284.0,
+      "iscrowd": 0,
+      "score": 0.95849609375,
+      "color": "#59ffa1"
+    },
+    {
+      "id": 2,
+      "image_id": 264919235708821,
+      "category_id": 1,
+      "bbox": [
+        106.25,
+        339.0,
+        258.25,
+        322.5
+      ],
+      "area": 83285.625,
+      "iscrowd": 0,
+      "score": 0.95458984375,
+      "color": "#f359ff"
+    },
+    {
+      "id": 3,
+      "image_id": 264919235708821,
+      "category_id": 1,
+      "bbox": [
+        678.5,
+        344.5,
+        268.0,
+        290.0
+      ],
+      "area": 77720.0,
+      "iscrowd": 0,
+      "score": 0.94384765625,
+      "color": "#ffe659"
+    },
+    {
+      "id": 4,
+      "image_id": 264919235708821,
+      "category_id": 1,
+      "bbox": [
+        228.75,
+        61.4375,
+        202.0,
+        433.5625
+      ],
+      "area": 87579.625,
+      "iscrowd": 0,
+      "score": 0.90380859375,
+      "color": "#598cff"
+    },
+    {
+      "id": 5,
+      "image_id": 264919235708821,
+      "category_id": 1,
+      "bbox": [
+        586.5,
+        78.5625,
+        262.0,
+        390.1875
+      ],
+      "area": 102229.125,
+      "iscrowd": 0,
+      "score": 0.76904296875,
+      "color": "#ff595b"
+    }
+  ],
+  "categories": [
+    {
+      "id": 1,
+      "name": "screw"
+    }
+  ],
+  "updated_at": "2026-11-28T23:12:53.196516+00:00",
+  "labeling": {
+    "prompts": [
+      "screw",
+      "metal screw"
+    ],
+    "score_threshold": 0.5,
+    "nms_threshold": 0.5
+  },
+  "next_annotation_id": 6
+}

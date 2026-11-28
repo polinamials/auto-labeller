@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "name": "CUDA 12 installation smoke",
+  "created_at": "2026-11-28T23:12:06.486351+00:00",
+  "updated_at": "2026-11-28T23:12:06.486372+00:00",
+  "images": [
+    {
+      "id": 264919235708821,
+      "filename": "screw-264919235708821-bb7b09072d39.jpg",
+      "width": 1024,
+      "height": 709,
+      "download_url": "https://live.staticflickr.com/5133/5481296133_ca71bab682_b.jpg",
+      "openverse_id": "834134f4-3fe0-4645-9147-ab8f1b3f0a59",
+      "landing_page_url": "https://www.flickr.com/photos/57754952@N06/5481296133",
+      "primary_query": "screw",
+      "queries": [
+        "screw"
+      ],
+      "title": "Screw Diversity",
+      "creator": "coofdy",
+      "creator_url": "https://www.flickr.com/photos/57754952@N06",
+      "source": "flickr",
+      "license": "by-nc-sa",
+      "license_version": "2.0",
+      "license_url": "https://creativecommons.org/licenses/by-nc-sa/2.0/"
+    }
+  ]
+}

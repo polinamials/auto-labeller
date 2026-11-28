@@ -1,0 +1,11 @@
+{
+  "profile": "cuda12",
+  "torch": "2.14.1+cu126",
+  "cuda_runtime": "12.6",
+  "success": true,
+  "images": 1,
+  "prompts": 2,
+  "boxes": 5,
+  "peak_cuda_allocated_bytes": 2081909760,
+  "elapsed_seconds": 46.72
+}

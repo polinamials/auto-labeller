@@ -1,0 +1,45 @@
+{
+  "cuda13": {
+    "profile": "cuda13",
+    "torch": "2.15.0+cu132",
+    "torchvision": "0.29.2+cu132",
+    "cuda_runtime": "13.2",
+    "device": "Quadro T1000 with Max-Q Design",
+    "sam3_imports": true,
+    "tensor_kernel": true,
+    "qml": true,
+    "environment": "existing project .venv"
+  },
+  "cuda12": {
+    "profile": "cuda12",
+    "torch": "2.14.1+cu126",
+    "torchvision": "0.29.1+cu126",
+    "cuda_runtime": "12.6",
+    "device": "Quadro T1000 with Max-Q Design",
+    "sam3_imports": true,
+    "tensor_kernel": true,
+    "qml": true
+  },
+  "cuda12_clean_install": true,
+  "cuda12_pip_check": true,
+  "cuda12_regression_tests": {
+    "passed": 19,
+    "elapsed_seconds": 3.75
+  },
+  "cuda12_model_smoke": {
+    "profile": "cuda12",
+    "torch": "2.14.1+cu126",
+    "cuda_runtime": "12.6",
+    "success": true,
+    "images": 1,
+    "prompts": 2,
+    "boxes": 5,
+    "peak_cuda_allocated_bytes": 2081909760,
+    "elapsed_seconds": 46.72
+  },
+  "installer_tests": {
+    "passed": 4
+  },
+  "target_hardware_verified": false,
+  "note": "Both runtimes verified on this host GPU. Run the installer on the target machine to check its own driver/GPU. CPU profile wheel availability and dry run checked; no fresh CPU installation performed."
+}

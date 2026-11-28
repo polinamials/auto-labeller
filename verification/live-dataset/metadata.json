@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "name": "Live screw smoke test",
+  "images": [
+    {
+      "id": 37526108785180,
+      "filename": "screw-37526108785180-f991ecaa4f37.jpg",
+      "width": 1024,
+      "height": 817,
+      "download_url": "https://live.staticflickr.com/3098/2454468886_9e0843696f_b.jpg",
+      "openverse_id": "78c928bd-fc1b-4316-9af5-b89c1707277a",
+      "landing_page_url": "https://www.flickr.com/photos/12836528@N00/2454468886",
+      "primary_query": "screw",
+      "queries": [
+        "screw"
+      ],
+      "title": "Screw",
+      "creator": "kevin dooley",
+      "creator_url": "https://www.flickr.com/photos/12836528@N00",
+      "source": "flickr",
+      "license": "by",
+      "license_version": "2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/"
+    },
+    {
+      "id": 29762792312624,
+      "filename": "screw-29762792312624-4606fc5d6b24.jpg",
+      "width": 1024,
+      "height": 768,
+      "download_url": "https://live.staticflickr.com/113/312483142_2ca92cdf9d_b.jpg",
+      "openverse_id": "c88977ed-51d1-4aa9-b8ea-569afad81c41",
+      "landing_page_url": "https://www.flickr.com/photos/16205135@N00/312483142",
+      "primary_query": "wood screw",
+      "queries": [
+        "wood screw"
+      ],
+      "title": "Opening a wine bottle with a wood screw",
+      "creator": "mike.benedetti",
+      "creator_url": "https://www.flickr.com/photos/16205135@N00",
+      "source": "flickr",
+      "license": "by",
+      "license_version": "2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/"
+    },
+    {
+      "id": 264919235708821,
+      "filename": "screw-264919235708821-bb7b09072d39.jpg",
+      "width": 1024,
+      "height": 709,
+      "download_url": "https://live.staticflickr.com/5133/5481296133_ca71bab682_b.jpg",
+      "openverse_id": "834134f4-3fe0-4645-9147-ab8f1b3f0a59",
+      "landing_page_url": "https://www.flickr.com/photos/57754952@N06/5481296133",
+      "primary_query": "screw",
+      "queries": [
+        "screw"
+      ],
+      "title": "Screw Diversity",
+      "creator": "coofdy",
+      "creator_url": "https://www.flickr.com/photos/57754952@N06",
+      "source": "flickr",
+      "license": "by-nc-sa",
+      "license_version": "2.0",
+      "license_url": "https://creativecommons.org/licenses/by-nc-sa/2.0/"
+    }
+  ],
+  "collection": {
+    "requested": 4,
+    "fetched": 4,
+    "duplicates": 0,
+    "saved": 3,
+    "failed": 1,
+    "shortfall": 0
+  },
+  "failures": [
+    {
+      "openverse_id": "ed350745-a310-4501-97b7-d3bd1eb4f636",
+      "error": "UnidentifiedImageError"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+# CPU wheels for Linux / Windows x86-64; no NVIDIA driver required.
+--index-url https://download.pytorch.org/whl/cpu
+torch==2.14.1
+torchvision==0.29.1

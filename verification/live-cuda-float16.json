@@ -1,0 +1,100 @@
+{
+  "started_utc": "2026-11-28T18:05:37.742343+00:00",
+  "device_requested": "cuda",
+  "dtype": "float16",
+  "prompts": [
+    "screw",
+    "metal screw"
+  ],
+  "success": true,
+  "torch": "2.15.0+cu132",
+  "transformers": "5.24.1",
+  "cuda_available": true,
+  "hf_credentials_present": true,
+  "gpu": "Quadro T1000 with Max-Q Design",
+  "gpu_total_bytes": 3905421312,
+  "model_device": "cuda:0",
+  "calls": [
+    {
+      "size": [
+        1024,
+        817
+      ],
+      "prompt": "screw",
+      "candidates": 200,
+      "above_score_threshold": 0
+    },
+    {
+      "size": [
+        1024,
+        817
+      ],
+      "prompt": "metal screw",
+      "candidates": 200,
+      "above_score_threshold": 0
+    },
+    {
+      "size": [
+        1024,
+        768
+      ],
+      "prompt": "screw",
+      "candidates": 200,
+      "above_score_threshold": 0
+    },
+    {
+      "size": [
+        1024,
+        768
+      ],
+      "prompt": "metal screw",
+      "candidates": 200,
+      "above_score_threshold": 0
+    },
+    {
+      "size": [
+        1024,
+        709
+      ],
+      "prompt": "screw",
+      "candidates": 200,
+      "above_score_threshold": 5
+    },
+    {
+      "size": [
+        1024,
+        709
+      ],
+      "prompt": "metal screw",
+      "candidates": 200,
+      "above_score_threshold": 5
+    }
+  ],
+  "images": 3,
+  "boxes": 5,
+  "zero_detection_images": 2,
+  "peak_cuda_allocated_bytes": 2072892416,
+  "elapsed_seconds": 345.21,
+  "validation": {
+    "finite_bounded_boxes": true,
+    "score_threshold": true,
+    "cross_prompt_nms": true,
+    "metadata_coco_image_ids_agree": true,
+    "reopened_in_editor": true,
+    "boxes_per_image": [
+      {
+        "filename": "screw-37526108785180-f991ecaa4f37.jpg",
+        "boxes": 0
+      },
+      {
+        "filename": "screw-29762792312624-4606fc5d6b24.jpg",
+        "boxes": 0
+      },
+      {
+        "filename": "screw-264919235708821-bb7b09072d39.jpg",
+        "boxes": 5
+      }
+    ],
+    "screenshot": "verification/live-editor.png"
+  }
+}
