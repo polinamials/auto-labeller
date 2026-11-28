@@ -24,3 +24,27 @@ Artifacts:
 - [CUDA 12 smoke COCO output](install-model-cuda12/annotations.coco.json)
 
 The temporary `.venv-check-cuda12` was removed after verification. The working CUDA 13 `.venv` and original live test dataset remain intact.
+
+## Follow-up: Triton import during GUI labeling
+
+The target's crash traceback stopped while loading `triton._C.libtriton` through
+Transformers in the labeling QThread, before SAM 3 processor/weight loading. Its
+passing installer check imported the SAM 3 classes on the main thread before Qt.
+The launcher now uses that same import order and workers reuse cached dependency
+classes. Weights and prediction stay in the background worker.
+
+Local checks after this change:
+
+- 22 application/installer tests passed. A new subprocess regression checks that
+  SAM 3 is imported before PySide6, then reused successfully in a QThread.
+- `scripts/check_sam3.py --device cuda --qt-worker` passed with real cached weights,
+  float16, a synthetic RGB image, and a live headless QML window: 200 unfiltered
+  candidates, 479 event-loop timer ticks. This checks execution, not detection
+  quality. Dataset files were not modified.
+- This follow-up used the existing CUDA 13 environment: Python 3.14.4,
+  torch 2.15.0+cu132, transformers 5.24.1, Quadro T1000. It did not rerun the
+  removed CUDA 12 environment or access the target RTX A6000/Python 3.12 machine.
+
+The traceback identifies the failing native import; the underlying native cause
+and effectiveness of the import-order workaround on the target remain to be
+confirmed there. No torch/CUDA dependency versions were changed for this fix.

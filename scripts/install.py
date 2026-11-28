@@ -17,6 +17,9 @@ import sys
 import venv
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from auto_labeller.qt_environment import clean_qt_environment
+
 PROFILES = {"cuda13": "13.2", "cuda12": "12.6", "cpu": None}
 
 
@@ -32,7 +35,7 @@ def command_text(command):
 def run(command, dry_run=False):
     print("+ " + command_text(command), flush=True)
     if not dry_run:
-        subprocess.run([str(arg) for arg in command], cwd=ROOT, check=True)
+        subprocess.run([str(arg) for arg in command], cwd=ROOT, check=True, env=clean_qt_environment())
 
 
 def inspect_environment(python):
@@ -44,7 +47,8 @@ if importlib.util.find_spec("torch") is not None:
     info.update(torch_present=True, cuda=torch.version.cuda, torch=torch.__version__)
 print(json.dumps(info))
 '''
-    result = subprocess.run([str(python), "-c", source], text=True, capture_output=True, check=True)
+    result = subprocess.run([str(python), "-c", source], text=True, capture_output=True, check=True,
+                            env=clean_qt_environment())
     return json.loads(result.stdout)
 
 

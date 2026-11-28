@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import math
 import os
+import sys
+from functools import lru_cache
 from PIL import Image
 
 from .storage import Dataset, atomic_json, box_color, timestamp
@@ -31,27 +33,56 @@ def suppress(candidates, width, height, score_threshold=.5, nms_threshold=.5):
     return kept
 
 
+def sam3_stage(message):
+    print(f"[SAM 3] {message}", file=sys.stderr, flush=True)
+
+
+@lru_cache(maxsize=1)
+def load_sam3_dependencies():
+    """Initialize native imports before Qt starts; model weights remain lazy.
+
+    The CLI calls this on the main thread before importing PySide6. Workers reuse
+    the same classes, avoiding first-time Triton loading inside a live QThread.
+    """
+    sam3_stage("Importing PyTorch")
+    import torch
+    sam3_stage("Importing SAM 3 from Transformers")
+    from transformers import Sam3Model, Sam3Processor
+    return torch, Sam3Model, Sam3Processor
+
+
 class Sam3:
     """Load once per run; credentials stay in Hugging Face's cache or HF_TOKEN."""
     def __init__(self, device=None, model_id="facebook/sam3", dtype=None):
-        import torch
-        from transformers import Sam3Model, Sam3Processor
+        torch, Sam3Model, Sam3Processor = load_sam3_dependencies()
         self.torch = torch
         self.device = device or os.environ.get("AUTO_LABELER_DEVICE") or os.environ.get("SCREW_DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
         # Keep CUDA memory use practical; retain full precision for CPU inference.
         dtype = dtype or os.environ.get("AUTO_LABELER_DTYPE") or os.environ.get("SCREW_DTYPE") or ("float16" if self.device.startswith("cuda") else "float32")
+        self.stage(f"Loading processor for {model_id}")
         self.processor = Sam3Processor.from_pretrained(model_id)
-        self.model = Sam3Model.from_pretrained(model_id, dtype=getattr(torch, dtype)).to(self.device).eval()
+        self.stage(f"Loading model weights ({dtype}); downloads may occur if not cached")
+        self.model = Sam3Model.from_pretrained(model_id, dtype=getattr(torch, dtype))
+        self.stage(f"Moving model to {self.device}")
+        self.model = self.model.to(self.device).eval()
+        self.stage("Model ready")
+
+    stage = staticmethod(sam3_stage)
 
     def predict(self, image, prompt):
+        self.stage("Preprocessing image and text")
         inputs = self.processor(images=image, text=prompt, return_tensors="pt").to(self.device)
         if "pixel_values" in inputs:
             inputs["pixel_values"] = inputs["pixel_values"].to(self.model.dtype)
         with self.torch.inference_mode():
+            self.stage("Running model forward pass")
             outputs = self.model(**inputs)
+        self.stage("Postprocessing detections")
         result = self.processor.post_process_object_detection(
             outputs, threshold=0.0, target_sizes=inputs["original_sizes"].tolist())[0]
-        return list(zip(result["boxes"].detach().cpu().tolist(), result["scores"].detach().cpu().tolist()))
+        candidates = list(zip(result["boxes"].detach().cpu().tolist(), result["scores"].detach().cpu().tolist()))
+        self.stage("Prediction complete")
+        return candidates
 
 
 class StubInference:

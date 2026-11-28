@@ -37,9 +37,9 @@ def main(argv=None):
                 installed = importlib.metadata.version(requirement.name)
                 if installed not in requirement.specifier:
                     raise RuntimeError(f"{requirement.name}: installed {installed}, expected {requirement.specifier}")
-        import torch
+        from auto_labeller.inference import load_sam3_dependencies
+        torch, Sam3Model, Sam3Processor = load_sam3_dependencies()
         import torchvision
-        from transformers import Sam3Model, Sam3Processor
         from PIL import Image
         import requests
         from PySide6.QtCore import QTimer
@@ -83,4 +83,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    from auto_labeller.qt_environment import restart_with_bundled_qt
+    restart_with_bundled_qt()
     raise SystemExit(main())
