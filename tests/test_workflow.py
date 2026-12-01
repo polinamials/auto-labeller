@@ -23,17 +23,17 @@ def test_entire_stub_workflow(tmp_path):
     assert shared["primary_query"] == "screw"
     old_files = [root / i["filename"] for i in first.metadata["images"]]
     old_ids = [i["id"] for i in first.metadata["images"]]
-    failed = FixtureOpenverse(); failed.fail_all = True
-    with pytest.raises(ValueError, match="previous collection preserved"):
-        collect(root, "Failed", ["screw"], 2, failed)
+    failed = FixtureOpenverse(); failed.fail_all = True; failed.generation = 1
+    failed_summary = collect(root, "Failed", ["screw"], 2, failed)
+    assert failed_summary["saved"] == 0 and failed_summary["failed"] == 2
     assert Dataset(root).metadata == first.metadata
     assert all(p.exists() for p in old_files)
     assert not list(root.glob(".collection-*"))
-    # Same URLs retain IDs but all dataset-owned image files are replaced.
+    # Existing links retain both IDs and files when adding images again.
     collect(root, "Small screws", ["screw", "fastener"], 8, client)
     dataset = Dataset(root)
     assert [i["id"] for i in dataset.metadata["images"]] == old_ids
-    assert all(not p.exists() for p in old_files)
+    assert all(p.exists() for p in old_files)
     assert unrelated.read_text() == "keep me"
     # Review deletion.
     removed = next(i for i in dataset.metadata["images"] if i["openverse_id"] == "extra")
@@ -52,8 +52,7 @@ def test_entire_stub_workflow(tmp_path):
     assert dataset.boxes(black["id"]) == []
     assert len(dataset.boxes(shared["id"])) == 1  # Six overlapping candidates collapse.
     assert coco["categories"] == [{"id": 1, "name": "object"}]
-    with pytest.raises(ValueError, match="labeled"):
-        collect(root, "No replacement", ["screw"], 1, client)
+    assert collect(root, "No replacement", ["screw"], 1, client)["saved"] == 0
     original = copy.deepcopy(dataset.coco["annotations"])
     box_id = dataset.edit_box(shared["id"], -1, [120, 60, 70, 50])
     created = copy.deepcopy(dataset.coco["annotations"])
@@ -99,10 +98,12 @@ def test_nms_clamp_score_and_invalid():
 
 def test_label_failure_has_no_partial_output_and_retry(tmp_path):
     collect(tmp_path, "Retry", ["screw"], 2, FixtureOpenverse())
+    before = read_json(tmp_path / "train" / "_annotations.coco.json")
     class Fail:
         def predict(self, *_): raise RuntimeError("inference failure")
     with pytest.raises(RuntimeError): label(tmp_path, ["screw"], factory=Fail)
-    assert not (tmp_path / "annotations.coco.json").exists()
+    assert read_json(tmp_path / "train" / "_annotations.coco.json") == before
+    assert not Dataset(tmp_path).labeled
     label(tmp_path, ["screw"], factory=StubInference)
     assert Dataset(tmp_path).labeled
 
@@ -140,12 +141,12 @@ def test_delete_recovery(tmp_path, monkeypatch, count):
 def test_collection_commit_failure_preserves_previous(tmp_path, monkeypatch):
     collect(tmp_path, "Original", ["screw"], 2, FixtureOpenverse())
     metadata = read_json(tmp_path / "metadata.json")
-    files = set(tmp_path.iterdir())
+    files = set(tmp_path.rglob("*"))
     def fail(*_): raise OSError("disk full")
-    monkeypatch.setattr("auto_labeller.collection.atomic_json", fail)
+    monkeypatch.setattr("auto_labeller.storage.atomic_json", fail)
     with pytest.raises(OSError): collect(tmp_path, "Replacement", ["fastener"], 2, FixtureOpenverse())
     assert read_json(tmp_path / "metadata.json") == metadata
-    assert set(tmp_path.iterdir()) == files
+    assert set(tmp_path.rglob("*")) == files
 
 
 def test_zero_images_and_monotonic_annotation_ids(tmp_path):

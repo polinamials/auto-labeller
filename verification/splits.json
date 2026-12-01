@@ -1,0 +1,43 @@
+{
+  "verified_date": "2026-11-30",
+  "tests": {
+    "passed": 47,
+    "elapsed_seconds": 18.2,
+    "command": "QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software .venv/bin/python -m pytest -q"
+  },
+  "storage": {
+    "new_image_split": "train",
+    "split_directories": [
+      "train",
+      "valid",
+      "test"
+    ],
+    "annotations_filename": "_annotations.coco.json",
+    "coco_filenames_relative_to_split": true,
+    "root_app_metadata": "metadata.json",
+    "aggregate_root_annotations": false
+  },
+  "verified": [
+    "Openverse exact-link deduplication across Train, Valid and Test, including legacy download_url records",
+    "New images default to Train and existing split assignments and boxes survive appends",
+    "Manual batch moves preserve image IDs, annotation IDs, boxes and colors",
+    "Per-split COCO exports contain only their own images and annotations",
+    "Ratio allocation, exact counts, rounding, reproducible seeds and invalid-input preservation",
+    "Flat dataset migration and recovery after an interrupted image move",
+    "Recovery after split export interruption",
+    "Equal basenames cannot overwrite other images",
+    "New imports protect unrelated COCO exports and reject split-directory symlink writes",
+    "Immediate delete button behavior and absence of confirmation/bottom image-delete controls",
+    "Del deletes selected boxes, open images or selected thumbnails; text fields retain normal Del editing",
+    "Box editing, Undo/Redo and relabeling update the appropriate split files",
+    "Grid and sidebar split badges and large-image split metadata",
+    "Normal 1280x850 and minimum 980x700 visual inspection"
+  ],
+  "screenshots": [
+    "split-grid.png",
+    "split-detail.png",
+    "split-detail-minimum.png",
+    "split-dialog.png"
+  ],
+  "limits": "Tests used deterministic stub inference and isolated temporary datasets. Visual previews reused existing images/annotations in temporary copies. No live inference changes were made or additional GPU smoke tests run for this storage/UI update."
+}

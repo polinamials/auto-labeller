@@ -1,6 +1,6 @@
 # Dataset Auto-Labeler
 
-Local Python / PySide6 / QML desktop application for collecting Openverse images, labeling them with Hugging Face SAM 3, and editing one-class COCO bounding boxes.
+Local Python / PySide6 / QML desktop application for importing local and Openverse images, labeling them with Hugging Face SAM 3, and editing one-class COCO bounding boxes.
 
 ```sh
 # CUDA 13 machine
@@ -13,13 +13,38 @@ The installer creates or reuses a project-local `.venv` and verifies the selecte
 
 ## Workflow
 
-1. Choose **New Dataset**. Enter a name, positive record count, dataset directory, and one Openverse query per line. The native Browse dialog selects the dataset directory itself.
-2. Search. The budget counts records before exact-URL deduplication; therefore fewer than the requested number of images may be saved. Downloads are decoded, oriented, and stored as RGB JPEGs. Metadata preserves source URLs and attribution. A repeat search stages a complete replacement; failed replacements preserve the previous collection and unrelated files remain untouched.
-3. Continue to **Review Images**. Use Ctrl+click to toggle thumbnails, Shift+click for a range, or Ctrl+Shift+click to add a range to the selection. Delete selected images together with confirmation; the grid keeps its scroll position. Double-click a thumbnail for an image and metadata view, with a back arrow to the grid. Enter an **Object class** (for example `apple`) and one SAM 3 prompt per line and choose **Auto-Label**. Every prompt runs on every image. Candidates are scored, clamped to image bounds, filtered, and pooled for score-sorted NMS. Empty images remain in COCO.
-4. Continue to the editor. Select a box, then drag its circular corner or side handles to resize it, or drag its body to move it. **Add Box** stays pressed so you can draw consecutive boxes; choose Select boxes to return to editing. Each box has a distinct color that stays unchanged on selection and is saved with new annotations. Delete Box, Undo, and Redo save immediately. A complete drag is one edit. Both single-image views offer zoom in/out and Fit buttons, Ctrl+scroll and touchpad pinch zoom (up to 8×), plus dragging to pan. In the annotation view, select the hand tool to pan. The displayed image rectangle accounts for zoom, pan, letterboxing and window resizing; stored coordinates are always original-image pixels.
-5. **Finished** opens Manage Datasets. The registry persists across restarts; cards reload current metadata and COCO from disk and show up to three thumbnail previews, creation time, and last-edited time. New datasets persist UTC timestamps; older datasets estimate creation from the earliest surviving file timestamp. Dates display in local time. Labeled datasets cannot be collected into or relabeled through the app.
+1. Choose **New Dataset**, enter a name and dataset save folder, then select **Saved images from a folder**, **Openverse**, or both. Folder imports include supported raster images in subfolders; originals stay untouched. Openverse queries use one query per line. Click **Load Images** to copy normalized RGB JPEGs into the dataset’s `train/` folder and open **Images & annotations**.
+2. The workspace opens as a scrollable thumbnail grid for both new and saved datasets. Ctrl+click toggles images, Shift+click selects a range, and Ctrl+Shift+click adds a range. Use the trash icon or **Del** to delete the selection immediately. In the large view, Del deletes a selected box, or the open image when no box is selected. Del still edits text normally when a text field has focus. The grid retains its scroll position.
+3. Enter an **Object class** and comma-separated SAM 3 prompts. The scope selector chooses **Selected images**, **This image** in the large view, or **All images**. **Auto-label** can run again at any time: it replaces boxes only for the chosen images, preserves boxes on other images, and supports Undo. Multiple prompts are pooled with score filtering and NMS; an image with no detections stays in COCO with no boxes.
+4. Double-click a thumbnail for the large image, thumbnail sidebar, and metadata. Use the back arrow to return to the grid. Manual Add Box works before auto-labeling and stays pressed for drawing consecutive boxes. Select boxes to move them or resize using the circular corner/side handles. Each new box gets a distinct saved color. Zoom buttons, Ctrl+scroll, touchpad pinch, Fit, and the pan tool work in this view. Coordinates are saved in original-image pixels.
+5. The large view also offers **SAM 3: click an object** and **SAM 3: draw a positive example**. Click mode uses SAM 3's tracker to segment the clicked object and adds its bounding box. Example mode sends a positive box to SAM 3's concept detector and adds matching object boxes in that image, optionally using the first text prompt. These tools preserve existing boxes and support Undo. This app saves bounding boxes; predicted masks are used only to derive click-selected object bounds.
+6. **Add Images** returns to image-source selection with the dataset name and destination fixed. New local files, Openverse results, or both are appended, with exact remote-URL duplicates checked against every existing image in Train, Valid, and Test, and local file-content duplicates skipped. Existing image files and annotations stay in place. When loading finishes, the same workspace reopens as a thumbnail grid, with the new images selected.
+7. Every newly imported image starts in **Train**. Thumbnail badges show **Train** in red, **Valid** in purple, and **Test** in green; the large view includes the split in its metadata. Use **Change split** on selected thumbnails or an open image. Use **Auto split** to assign the entire dataset by relative ratios/percentages (such as 80/10/10 or 0.8/0.1/0.1) or exact image counts adding up to the dataset size. Ratios use largest-remainder rounding so every image is assigned. A shuffle seed makes repeated splits reproducible.
+8. The banner provides Home, New Dataset (+), and Manage Datasets. Dataset cards include up to three previews and creation/last-edited dates. Both labeled and unlabeled datasets can be reopened. Use a separate save folder for each new dataset.
 
-Long collection and inference operations use a worker QObject on a QThread, with Qt progress/result/error signals. Navigation and collection controls are disabled during these jobs. Closing is deferred by rejecting window-close requests while a job is active. JSON edits use flush/fsync and atomic replacement; a journal rolls interrupted image deletion forward across metadata, COCO, and the image file. Undo history lasts for the editor session; committed results persist across restarts.
+Long collection and inference operations run on a QThread, with progress and error messages. Native SAM 3 dependencies are imported on the main thread before Qt starts; model weights still load in the worker. Navigation/editing and closing are blocked while a job is active. JSON writes use atomic replacement; recoverable journals keep metadata and COCO consistent when appending, deleting, moving, or annotating images. Undo history lasts for the open dataset session; saved annotations persist across restarts. Local source images are never deleted by dataset operations.
+
+## Dataset storage and compatibility
+
+Each split contains its images and its own **`_annotations.coco.json`**. COCO image filenames are relative to that split directory, and each annotation file lists only the images/boxes in its split. `train/` is created on the first import; `valid/` and `test/` are created when images are assigned to them. Empty split directories keep an empty annotation file if all their images are later moved or deleted.
+
+```text
+dataset/
+├── metadata.json
+├── train/
+│   ├── _annotations.coco.json
+│   └── image-….jpg
+├── valid/
+│   ├── _annotations.coco.json
+│   └── image-….jpg
+└── test/
+    ├── _annotations.coco.json
+    └── image-….jpg
+```
+
+The root `metadata.json` stores app metadata, attribution, split assignments, and global annotation ID bookkeeping. There is no aggregate root annotations file. Annotation IDs and object categories are shared consistently across split exports; split changes preserve boxes and their colors. Box Undo/Redo continues to save the correct split annotation file after an image moves.
+
+Opening an older flat dataset migrates its images into Train and replaces its root `annotations.coco.json` with `train/_annotations.coco.json`, preserving image IDs, boxes, attribution, and unrelated files. Merely listing dataset cards does not migrate other datasets. A journal lets an interrupted migration or split update finish safely on the next open. Split moves avoid overwriting an existing image with the same basename.
 
 ## SAM 3 authentication and configuration
 
@@ -53,7 +78,7 @@ Run the deterministic full workflow first:
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-This uses small in-memory image fixtures and a stub inference backend, with no network or model access. It exercises collection balancing and paging, duplicate URLs, replacement/rollback, failures and retries, deletion, all prompt/image pairs, NMS, zero detections, atomic save errors, deletion recovery, and monotonic annotation IDs. The QML integration test clicks controls, drags boxes with mouse events, tests resize/undo/redo and disk coordinates, deletes images in both screens, and starts a separate process to reopen the persisted dataset. It saves `verification/stub-editor.png`.
+This uses small in-memory image fixtures and a stub inference backend, with no network or model access. It exercises collection balancing/paging, mixed local/Openverse imports, duplicate skipping, append recovery, source-file preservation, scoped relabeling, visual prompts, undo, NMS, zero detections, atomic save errors, deletion recovery, and monotonic annotation IDs. Collection always appends and skips existing links; failed writes preserve the prior dataset or recover the committed update from its journal. The QML integration test clicks controls, drags boxes with mouse events, tests resize/undo/redo and disk coordinates, deletes images from the grid and large view, and starts a separate process to reopen the persisted dataset. It saves `verification/stub-editor.png`.
 
 Then run the live test:
 
@@ -69,10 +94,24 @@ HF_HUB_CACHE="$PWD/verification/live-cache" .venv/bin/python scripts/live_smoke.
 
 Use a fresh `--root` for a new run. `--device cpu --dtype float32` selects CPU explicitly. A successful live run also saves `verification/live-registry.json`; launch with `AUTO_LABELER_REGISTRY="$PWD/verification/live-registry.json"` to inspect that dataset in Manage Datasets.
 
+The combined workspace verification (28 tests and real SAM 3 click/example smoke tests) is recorded in [verification/workspace.json](verification/workspace.json), with [grid](verification/unified-grid.png) and [large-view](verification/unified-detail.png) screenshots.
+
 See [verification/results.md](verification/results.md) for verification results and [verification/refinements.md](verification/refinements.md) for the UI refinement checks. Exact installed versions are recorded in [verification/environment.txt](verification/environment.txt).
 
 ## Reference
 
-Inspected [polinamials/AnomalibTrainer](https://github.com/polinamials/AnomalibTrainer), including `main.py`, `Backend.py`, `TrainingWorker.py`, and the QML Main, MainPage, and TrainingPage screens. This project follows its Material controls, native folder picker, Python QObject backend, and signal-based background work conventions. SAM 3 integration follows the [official Transformers documentation](https://huggingface.co/docs/transformers/model_doc/sam3) and the installed processor's object-detection postprocessing API; only bounding boxes are persisted.
+Inspected [polinamials/AnomalibTrainer](https://github.com/polinamials/AnomalibTrainer), including `main.py`, `Backend.py`, `TrainingWorker.py`, and the QML Main, MainPage, and TrainingPage screens. This project follows its Material controls, native folder picker, Python QObject backend, and signal-based background work conventions. SAM 3 text/example integration follows the [official Transformers documentation](https://huggingface.co/docs/transformers/model_doc/sam3), and click prompts use [SAM 3 Tracker](https://huggingface.co/docs/transformers/model_doc/sam3_tracker) and the installed processor's object-detection postprocessing API; only bounding boxes are persisted.
 
 Material action icons are bundled for offline use from Google’s [Material Symbols](https://fonts.google.com/icons), with the upstream Apache 2.0 license included in `auto_labeller/assets/icons/LICENSE`.
+
+
+To smoke-test the visual tools against a real local image (also runs the GUI event loop):
+
+```sh
+.venv/bin/python scripts/check_sam3.py --qt-worker --image /path/to/image.jpg --point 100 150
+.venv/bin/python scripts/check_sam3.py --qt-worker --image /path/to/image.jpg --prompt "apple" --example 50 60 180 220
+```
+
+Point coordinates and example-box corners use original-image pixels. These diagnostic commands do not modify datasets.
+
+Split storage, migration, immediate deletion, and keyboard verification are recorded in [verification/splits.json](verification/splits.json), with [grid](verification/split-grid.png), [large-view](verification/split-detail.png), and [automatic split dialog](verification/split-dialog.png) screenshots.

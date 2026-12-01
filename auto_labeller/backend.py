@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+import copy
 import os
 
 from PySide6.QtCore import QObject, Property, QStandardPaths, QThread, QUrl, Signal, Slot
 
-from .collection import collect, lines
-from .inference import Sam3, StubInference, label
+from .collection import add_images, lines, prompts as split_prompts
+from .inference import Sam3, Sam3Point, StubInference, label, visual_label
 from .image_model import ImageListModel
 from .storage import Dataset, Registry, box_color
 
@@ -56,10 +57,14 @@ class Backend(QObject):
                        "current": {}, "boxes": [], "labeled": False, "canUndo": False, "canRedo": False,
                        "index": -1, "selectedCount": 0, "selectedIndices": [], "categoryName": "object",
                        "nextBoxColor": "#65e6b4",
+                       "appendMode": False, "collectionName": "", "collectionRoot": "", "collectionRevision": 0,
+                       "splitCounts": {"train": 0, "valid": 0, "test": 0},
                        "stub": self.inference_factory is StubInference}
         self.thread = None
         self.worker = None
         self.pending = None
+        self._history_before = None
+        self._split_history = None
         self.refresh()
 
     @Property("QVariantMap", notify=changed)
@@ -85,11 +90,13 @@ class Backend(QObject):
                                labeled=self.dataset.labeled, canUndo=bool(self.dataset.undo_stack), canRedo=bool(self.dataset.redo_stack),
                                selectedCount=len(self._selected_ids), selectedIndices=[n for n, i in enumerate(images) if i["selected"]],
                                categoryName=self.dataset.coco["categories"][0]["name"] if self.dataset.coco else "object")
+            self._state["splitCounts"] = self.dataset.split_counts
             self._state["nextBoxColor"] = box_color(self._state["boxes"])
         else:
             self._selected_ids.clear()
             self._state.update(images=[], current={}, boxes=[], labeled=False, index=-1, canUndo=False, canRedo=False,
                                selectedCount=0, selectedIndices=[], categoryName="object")
+            self._state["splitCounts"] = {"train": 0, "valid": 0, "test": 0}
         self._images_model.update(self._state["images"])
         try:
             self._state["cards"] = self.registry.cards()
@@ -102,6 +109,11 @@ class Backend(QObject):
             return
         self._state.update(busy=True, error="", status="Starting…")
         self.pending = (kind, root)
+        self._history_before = None
+        self._split_history = (copy.deepcopy(self.dataset.undo_stack), copy.deepcopy(self.dataset.redo_stack)) if self.dataset and kind == "split" else None
+        if self.dataset and kind in ("label", "visual"):
+            self._history_before = (copy.deepcopy((self.dataset.coco or {}).get("annotations", [])),
+                                    copy.deepcopy(self.dataset.undo_stack))
         self.thread = QThread(self)
         self.worker = Worker(operation)
         self.worker.moveToThread(self.thread)
@@ -124,19 +136,34 @@ class Backend(QObject):
     def succeeded(self, result):
         kind, root = self.pending
         try:
+            previous_ids = set(self._selected_ids)
+            current_id = self._state["current"].get("id")
             self.dataset = Dataset(root)
-            self.index = 0 if self.dataset.metadata["images"] else -1
-            self._selected_ids = {self.dataset.metadata["images"][0]["id"]} if self.index >= 0 else set()
+            images = self.dataset.metadata["images"]
+            self.index = next((n for n, image in enumerate(images) if image["id"] == current_id), 0 if images else -1)
+            self._selected_ids = previous_ids
             self._selection_anchor = next(iter(self._selected_ids), None)
             if kind == "collect":
-                self._state["status"] = (f"{result['fetched']} records · {result['duplicates']} duplicate URLs removed · "
-                                         f"{result['saved']} saved · {result['failed']} failed · shortfall {result['shortfall']}")
+                self._selected_ids = set(result["added_ids"])
+                if result["added_ids"]:
+                    self.index = next(n for n, image in enumerate(images) if image["id"] == result["added_ids"][0])
+                self._selection_anchor = next(iter(self._selected_ids), None)
+                self._state.update(page="workspace", appendMode=False,
+                                   status=f"Added {result['saved']} images · {result['duplicates']} duplicates skipped · {result['failed']} failed")
+            elif kind == "split":
+                if self._split_history:
+                    self.dataset.undo_stack, self.dataset.redo_stack = self._split_history
+                counts = self.dataset.split_counts
+                self._state["status"] = f"Split saved · Train {counts['train']} · Valid {counts['valid']} · Test {counts['test']}"
             else:
-                self._state["status"] = f"Saved {len(result['annotations'])} boxes across {len(result['images'])} images"
-                try:
-                    self.registry.register(self.dataset)
-                except Exception as e:
-                    self._state["error"] = f"Annotations saved, but registration failed. Retry registration: {e}"
+                if self._history_before:
+                    annotations, history = self._history_before
+                    self.dataset.undo_stack = history + [annotations]
+                self._state["status"] = "Saved annotations · Undo is available"
+            try:
+                self.registry.register(self.dataset)
+            except Exception as e:
+                self._state["error"] = f"Dataset saved, but registration failed: {e}"
         except Exception as e:
             self._state["error"] = str(e)
         self.refresh()
@@ -157,12 +184,14 @@ class Backend(QObject):
     def navigate(self, page):
         if self._state["busy"]:
             return
-        if page == "collect" and self._state["page"] != "collect":
+        if page == "collect":
             self.dataset = None
             self.index = -1
-            self._state.update(error="", status="")
-        if page == "editor":
-            if not self.dataset or not self.dataset.labeled:
+            self._state.update(error="", status="", appendMode=False, collectionName="", collectionRoot="",
+                               collectionRevision=self._state["collectionRevision"]+1)
+        if page in ("review", "editor", "workspace"):
+            page = "workspace"
+            if not self.dataset:
                 return
             try:
                 self.registry.register(self.dataset)
@@ -173,31 +202,117 @@ class Backend(QObject):
         self._state["page"] = page
         self.refresh()
 
-    @Slot(str, str, str, str)
-    def search(self, name, count, root, queries):
+    @Slot()
+    def addMoreImages(self):
+        if self.dataset and not self._state["busy"]:
+            self._state.update(page="collect", appendMode=True, collectionName=self.dataset.metadata["name"],
+                               collectionRoot=str(self.dataset.root), error="", status="",
+                               collectionRevision=self._state["collectionRevision"]+1)
+            self.refresh()
+
+    @Slot()
+    def cancelCollection(self):
+        if not self._state["busy"]:
+            self._state.update(page="workspace" if self.dataset else "main", appendMode=False)
+            self.refresh()
+
+    @Slot(str, str, str, str, str, bool, bool)
+    def importImages(self, name, count, root, queries, local_folder, use_web, use_local):
         if self._state["busy"]:
             return
         try:
             if not root.strip():
-                raise ValueError("Choose a save folder")
-            count = int(count)
-            queries = lines(queries)
-            if count < 1 or not queries or not name.strip():
-                raise ValueError("Enter a dataset name, positive count, and queries")
-            self.start("collect", root, lambda progress: collect(root, name, queries, count,
-                       self.client_factory() if self.client_factory else None, progress))
+                raise ValueError("Choose a dataset save folder")
+            if not use_web and not use_local:
+                raise ValueError("Choose at least one image source")
+            if use_local and not local_folder.strip():
+                raise ValueError("Choose a local image folder")
+            query_list = lines(queries) if use_web else []
+            if use_web and not query_list:
+                raise ValueError("Enter at least one Openverse query")
+            if self._state["appendMode"]:
+                root, name = str(self.dataset.root), self.dataset.metadata["name"]
+            elif (Path(root).expanduser() / "metadata.json").exists():
+                raise ValueError("That folder already contains a dataset. Open it from Manage Datasets and use Add Images.")
+            self.start("collect", root, lambda progress: add_images(root, name, query_list, int(count) if use_web else 0,
+                       local_folder if use_local else None, self.client_factory() if self.client_factory else None, progress))
         except Exception as e:
             self.failed(str(e))
 
+    @Slot(str, str, str, str)
+    def search(self, name, count, root, queries):
+        self.importImages(name, count, root, queries, "", True, False)
+
     @Slot(str)
     @Slot(str, str)
-    def autoLabel(self, prompts, class_name="object"):
+    @Slot(str, str, str)
+    def autoLabel(self, prompts, class_name="object", scope="all"):
         if not self.dataset or self._state["busy"]:
             return
         root = str(self.dataset.root)
-        self.start("label", root, lambda progress: label(root, lines(prompts), factory=self.inference_factory,
+        try:
+            if scope == "selected":
+                image_ids = set(self._selected_ids)
+            elif scope == "current":
+                image_ids = {self.dataset.metadata["images"][self.index]["id"]} if self.index >= 0 else set()
+            elif scope == "all":
+                image_ids = {image["id"] for image in self.dataset.metadata["images"]}
+            else:
+                raise ValueError("Choose a valid auto-label scope")
+            if not image_ids:
+                raise ValueError("Select at least one image to auto-label")
+            if not split_prompts(prompts) or not class_name.strip():
+                raise ValueError("Enter SAM 3 prompts and an object class")
+        except Exception as e:
+            self.failed(str(e))
+            return
+        self.start("label", root, lambda progress: label(root, split_prompts(prompts), factory=self.inference_factory,
                    score_threshold=float(os.environ.get("AUTO_LABELER_SCORE_THRESHOLD") or os.environ.get("SCREW_SCORE_THRESHOLD", ".5")),
-                   nms_threshold=float(os.environ.get("AUTO_LABELER_NMS_THRESHOLD") or os.environ.get("SCREW_NMS_THRESHOLD", ".5")), progress=progress, class_name=class_name))
+                   nms_threshold=float(os.environ.get("AUTO_LABELER_NMS_THRESHOLD") or os.environ.get("SCREW_NMS_THRESHOLD", ".5")), progress=progress, class_name=class_name, image_ids=image_ids))
+
+    def _visual_label(self, kind, geometry, prompt, class_name):
+        if not self.dataset or self.index < 0 or self._state["busy"]:
+            return
+        if not class_name.strip():
+            self.failed("Enter an object class")
+            return
+        image_id = self.dataset.metadata["images"][self.index]["id"]
+        root = str(self.dataset.root)
+        factory = (StubInference if self.inference_factory is StubInference else Sam3Point) if kind == "point" else self.inference_factory
+        self.start("visual", root, lambda progress: visual_label(root, image_id, geometry, kind, factory,
+                   split_prompts(prompt)[0] if split_prompts(prompt) else "", class_name, progress))
+
+    @Slot(float, float, str)
+    def samClick(self, x, y, class_name):
+        self._visual_label("point", [x, y], "", class_name)
+
+    @Slot(float, float, float, float, str, str)
+    def samExample(self, x, y, width, height, prompt, class_name):
+        self._visual_label("example", [x, y, x+width, y+height], prompt, class_name)
+
+    @Slot(str, str)
+    def setSplit(self, split, scope):
+        if not self.dataset or self._state["busy"]:
+            return
+        ids = {self._state["current"]["id"]} if scope == "current" and self.index >= 0 else set(self._selected_ids) if scope == "selected" else set()
+        if not ids:
+            self.failed("Select at least one image to change its split")
+            return
+        root = str(self.dataset.root)
+        def operation(progress):
+            progress("Moving images and saving split annotations…")
+            return Dataset(root).set_splits({image_id: split for image_id in ids})
+        self.start("split", root, operation)
+
+    @Slot(str, str, str, str, str)
+    def autoSplit(self, mode, train, valid, test, seed):
+        if not self.dataset or self._state["busy"]:
+            return
+        root = str(self.dataset.root)
+        def operation(progress):
+            progress("Splitting dataset and saving annotations…")
+            return Dataset(root).auto_split(mode, [train, valid, test], int(seed))
+        self.start("split", root, operation)
 
     @Slot(int)
     def select(self, index):
@@ -232,12 +347,10 @@ class Backend(QObject):
             return
         try:
             dataset = Dataset(root)
-            if not dataset.labeled:
-                raise ValueError("No annotations.coco.json found")
             self.dataset = dataset
             self.index = 0 if dataset.metadata["images"] else -1
             self._selected_ids = {dataset.metadata["images"][0]["id"]} if self.index >= 0 else set()
-            self._state.update(page="editor", error="", status="")
+            self._state.update(page="workspace", error="", status="", appendMode=False)
             self.refresh()
         except Exception as e:
             self.failed(f"Cannot open {root}: {e}")
@@ -254,9 +367,13 @@ class Backend(QObject):
 
     @Slot(int, float, float, float, float)
     @Slot(int, float, float, float, float, str)
-    def saveBox(self, box_id, x, y, width, height, color=None):
+    @Slot(int, float, float, float, float, str, str)
+    def saveBox(self, box_id, x, y, width, height, color=None, class_name=None):
         if self.index >= 0:
-            self.edit(lambda: self.dataset.edit_box(self.dataset.metadata["images"][self.index]["id"], box_id, [x, y, width, height], color))
+            def operation():
+                self.dataset.ensure_annotations(class_name or "object")
+                self.dataset.edit_box(self.dataset.metadata["images"][self.index]["id"], box_id, [x, y, width, height], color)
+            self.edit(operation)
 
     @Slot(int)
     def deleteBox(self, box_id):

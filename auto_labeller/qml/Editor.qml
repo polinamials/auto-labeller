@@ -6,18 +6,20 @@ ColumnLayout {
     id: editor
     property var viewState
     property bool annotationMode: true
-    signal deleteImageRequested()
+    property string promptText: ""
+    property string className: "object"
+    readonly property int selectedBox: viewer.selectedBox
+    function deleteSelectedBox() { if (viewer.selectedBox >= 0) backend.deleteBox(viewer.selectedBox) }
     signal backRequested()
     spacing: 12
     RowLayout {
         Layout.fillWidth: true
         ActionButton {
             objectName: "reviewBack"
-            visible: !editor.annotationMode
             iconName: "arrow_back"; text: "Back to all images"; iconOnly: true
             onClicked: editor.backRequested()
         }
-        Label { text: editor.annotationMode ? "Annotation Editor" : "Review Image"; font.pixelSize: 26; font.bold: true; Layout.fillWidth: true }
+        Label { text: editor.viewState.current.original_filename || editor.viewState.current.filename || "Image"; font.pixelSize: 18; elide: Text.ElideMiddle; Layout.fillWidth: true }
     }
     RowLayout {
         Layout.fillWidth: true; Layout.fillHeight: true
@@ -39,7 +41,11 @@ ColumnLayout {
                     highlighted: editor.viewState.index === index
                     onClicked: backend.select(index)
                     contentItem: ColumnLayout {
-                        Image { source: imageData.url; Layout.fillWidth: true; Layout.fillHeight: true; fillMode: Image.PreserveAspectFit; asynchronous: true }
+                        Item {
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            Image { source: imageData.url; anchors.fill: parent; fillMode: Image.PreserveAspectFit; asynchronous: true }
+                            SplitBadge { split: imageData.split || "train"; anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 3 }
+                        }
                         Label { text: editor.annotationMode ? imageData.box_count + " boxes" : imageData.primary_query; elide: Text.ElideRight; Layout.fillWidth: true }
                     }
                 }
@@ -53,28 +59,38 @@ ColumnLayout {
                 ActionButton {
                     objectName: "selectBox"; visible: editor.annotationMode
                     iconName: "near_me"; text: "Select boxes"; iconOnly: true
-                    checkable: true; checked: !viewer.adding && !viewer.panning
-                    onClicked: { viewer.adding = false; viewer.panning = false }
+                    checkable: true; checked: !viewer.adding && !viewer.panning && viewer.samTool === ""
+                    onClicked: { viewer.adding = false; viewer.panning = false; viewer.samTool = "" }
                 }
                 ActionButton {
                     objectName: "addBox"; visible: editor.annotationMode
                     iconName: "add_box"; text: "Add Box"; iconOnly: true
                     checkable: true; checked: viewer.adding
                     enabled: editor.viewState.index >= 0
-                    onClicked: { viewer.adding = !viewer.adding; viewer.panning = false; viewer.selectedBox = -1 }
+                    onClicked: { viewer.adding = !viewer.adding; viewer.panning = false; viewer.samTool = ""; viewer.selectedBox = -1 }
+                }
+                ActionButton {
+                    objectName: "samClick"; iconName: "touch_app"; text: "SAM 3: click an object"; iconOnly: true
+                    checkable: true; checked: viewer.samTool === "point"; enabled: editor.viewState.index >= 0
+                    onClicked: { viewer.samTool = viewer.samTool === "point" ? "" : "point"; viewer.adding = false; viewer.panning = false; viewer.selectedBox = -1 }
+                }
+                ActionButton {
+                    objectName: "samExample"; iconName: "select_all"; text: "SAM 3: draw a positive example"; iconOnly: true
+                    checkable: true; checked: viewer.samTool === "example"; enabled: editor.viewState.index >= 0
+                    onClicked: { viewer.samTool = viewer.samTool === "example" ? "" : "example"; viewer.adding = false; viewer.panning = false; viewer.selectedBox = -1 }
                 }
                 ActionButton {
                     objectName: "panImage"; iconName: "pan_tool"; text: "Pan image"; iconOnly: true
                     checkable: true; checked: viewer.panning
-                    onClicked: { viewer.panning = !viewer.panning; if (viewer.panning) viewer.adding = false }
+                    onClicked: { viewer.panning = !viewer.panning; if (viewer.panning) { viewer.adding = false; viewer.samTool = "" } }
                 }
-                ActionButton { objectName: "deleteBox"; visible: editor.annotationMode; iconName: "delete"; text: "Delete Box"; iconOnly: true; enabled: viewer.selectedBox >= 0; onClicked: backend.deleteBox(viewer.selectedBox) }
+                ActionButton { objectName: "deleteBox"; visible: editor.annotationMode; iconName: "delete"; text: "Delete Box (Del)"; iconOnly: true; enabled: viewer.selectedBox >= 0; onClicked: editor.deleteSelectedBox() }
                 ActionButton { objectName: "undo"; visible: editor.annotationMode; iconName: "undo"; text: "Undo"; iconOnly: true; enabled: editor.viewState.canUndo; onClicked: backend.undo() }
                 ActionButton { objectName: "redo"; visible: editor.annotationMode; iconName: "redo"; text: "Redo"; iconOnly: true; enabled: editor.viewState.canRedo; onClicked: backend.redo() }
             }
             RowLayout {
                 Layout.fillWidth: true
-                Label { text: editor.annotationMode ? "Drag handles to resize · Ctrl+scroll to zoom" : "Ctrl+scroll or pinch to zoom · drag to pan"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                Label { text: viewer.samTool === "point" ? "Click an object to add its box" : viewer.samTool === "example" ? "Draw around one example to find similar objects" : "Drag handles to resize · Ctrl+scroll to zoom"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                 ActionButton { objectName: "zoomOut"; iconName: "zoom_out"; text: "Zoom out"; iconOnly: true; enabled: viewer.zoom > 1; onClicked: viewer.zoomOut() }
                 Label { text: Math.round(viewer.zoom * 100) + "%"; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignHCenter }
                 ActionButton { objectName: "zoomIn"; iconName: "zoom_in"; text: "Zoom in"; iconOnly: true; enabled: editor.viewState.index >= 0 && viewer.zoom < 8; onClicked: viewer.zoomIn() }
@@ -87,7 +103,9 @@ ColumnLayout {
                 currentImage: editor.viewState.current
                 boxes: editor.annotationMode ? editor.viewState.boxes : []
                 nextBoxColor: editor.viewState.nextBoxColor
-                onBoxCommitted: function(boxId, x, y, width, height, color) { backend.saveBox(boxId, x, y, width, height, color) }
+                onBoxCommitted: function(boxId, x, y, width, height, color) { backend.saveBox(boxId, x, y, width, height, color, editor.className) }
+                onPointRequested: function(x, y) { backend.samClick(x, y, editor.className) }
+                onExampleRequested: function(x, y, width, height) { backend.samExample(x, y, width, height, editor.promptText, editor.className) }
             }
             RowLayout {
                 ActionButton { objectName: "previousImage"; text: "Previous"; iconName: "arrow_back"; enabled: editor.viewState.index > 0; onClicked: backend.select(editor.viewState.index-1) }
@@ -101,11 +119,14 @@ ColumnLayout {
             ScrollView {
                 Layout.fillWidth: true; Layout.fillHeight: true
                 TextArea {
+                    objectName: "imageMetadata"
                     readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap
                     text: editor.viewState.current.filename ?
                         editor.viewState.current.filename + "\n\n" + editor.viewState.current.width + " × " + editor.viewState.current.height + " px\n" +
                         (editor.annotationMode ? editor.viewState.boxes.length + " boxes · " + editor.viewState.categoryName + "\n\n" : "\n") +
-                        "Queries\n" + editor.viewState.current.queries.join("\n") +
+                        "Split: " + (editor.viewState.current.split === "valid" ? "Valid" : editor.viewState.current.split === "test" ? "Test" : "Train") + "\n\n" +
+                        "Queries\n" + (editor.viewState.current.queries || []).join("\n") +
+                        (editor.viewState.current.original_path ? "\n\nOriginal file\n" + editor.viewState.current.original_path : "") +
                         "\n\nSource page\n" + (editor.viewState.current.landing_page_url || "Unavailable") +
                         "\n\nCreator\n" + (editor.viewState.current.creator || "Unavailable") +
                         "\n\nSource\n" + (editor.viewState.current.source || "Unavailable") +
@@ -115,7 +136,6 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
-                ActionButton { objectName: "editorDeleteImage"; text: "Delete Image"; iconName: "delete"; iconOnly: true; enabled: editor.viewState.index >= 0; onClicked: editor.deleteImageRequested() }
                 ActionButton { objectName: "finished"; visible: editor.annotationMode; text: "Finished"; iconName: "check"; onClicked: backend.navigate("manage") }
             }
         }

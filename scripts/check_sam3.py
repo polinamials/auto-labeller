@@ -24,6 +24,9 @@ def main(argv=None):
     parser.add_argument("--image", type=Path, help="Optional real image; otherwise use a synthetic RGB image")
     parser.add_argument("--prompt", default="object")
     parser.add_argument("--qt-worker", action="store_true", help="Load weights and predict in a Qt worker with the GUI running")
+    geometry = parser.add_mutually_exclusive_group()
+    geometry.add_argument("--point", type=float, nargs=2, metavar=("X", "Y"), help="Test a positive point with SAM 3's tracker")
+    geometry.add_argument("--example", type=float, nargs=4, metavar=("X1", "Y1", "X2", "Y2"), help="Test a positive example box")
     args = parser.parse_args(argv)
     print(json.dumps({"python": sys.version.split()[0], "device_requested": args.device,
                       "dtype": args.dtype, "packages": {
@@ -42,16 +45,18 @@ def main(argv=None):
 
 def predict(args):
     from PIL import Image
-    from auto_labeller.inference import Sam3
-    model = Sam3(device=args.device, dtype=args.dtype)
+    from auto_labeller.inference import Sam3, Sam3Point
+    model = (Sam3Point if args.point else Sam3)(device=args.device, dtype=args.dtype)
     if args.image:
         with Image.open(args.image) as source:
             image = source.convert("RGB")
     else:
         image = Image.new("RGB", (256, 256), "gray")
-    candidates = model.predict(image, args.prompt)
+    candidates = model.predict_point(image, args.point) if args.point else model.predict(image, args.prompt, example=args.example)
     return {"success": True, "model_device": str(model.model.device),
-            "candidates": len(candidates), "synthetic_image": args.image is None}
+            "candidates": len(candidates), "synthetic_image": args.image is None,
+            "prompt_kind": "point" if args.point else "example" if args.example else "text",
+            "boxes_above_threshold": [box for box, score in candidates if score >= .5]}
 
 
 def predict_in_qt_worker(args):

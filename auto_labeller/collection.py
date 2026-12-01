@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import copy
 from io import BytesIO
 import os
 from pathlib import Path
@@ -11,11 +12,136 @@ import uuid
 from PIL import Image, ImageOps
 import requests
 
-from .storage import Dataset, atomic_json, dataset_dates, owned_path, read_json, timestamp
+from .storage import ANNOTATIONS, SPLITS, Dataset, coco_image, owned_path, timestamp
 
 
 def lines(text):
     return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def prompts(text):
+    return list(dict.fromkeys(part.strip() for line in text.splitlines() for part in line.split(",") if part.strip()))
+
+
+def add_images(root, name, queries=(), count=0, local_folder=None, client=None, progress=lambda _: None):
+    """Append copied local images, Openverse downloads, or both, as one update.
+
+    Exact remote URLs and local file-content hashes identify duplicates. Original
+    files are never moved, edited, or deleted. Existing annotations are preserved.
+    """
+    root = Path(root).expanduser().resolve()
+    if not name.strip():
+        raise ValueError("Enter a dataset name")
+    if not queries and not local_folder:
+        raise ValueError("Choose Openverse, a local image folder, or both")
+    if queries and count < 1:
+        raise ValueError("Enter a positive Openverse image count")
+    local_paths = []
+    if local_folder:
+        folder = Path(local_folder).expanduser().resolve()
+        if not folder.is_dir():
+            raise ValueError("Choose an existing local image folder")
+        extensions = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".avif"}
+        local_paths = sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in extensions
+                             and not p.is_relative_to(root) and not any(part.startswith(".") for part in p.relative_to(folder).parts))
+        if not local_paths and not queries:
+            raise ValueError("No supported images found in that folder; choose a source folder separate from the dataset folder")
+    root.mkdir(parents=True, exist_ok=True)
+    Dataset.recover(root)
+    existing = Dataset(root) if (root / "metadata.json").exists() else None
+    if existing is None and any(path.exists() for path in [root / "annotations.coco.json", root / ANNOTATIONS, *[root / s / ANNOTATIONS for s in SPLITS]]):
+        raise ValueError("This folder already contains COCO annotations. Choose a new dataset save folder.")
+    metadata = copy.deepcopy(existing.metadata) if existing else {"version": 2, "name": name.strip(), "created_at": timestamp(), "has_annotations": False, "images": []}
+    # Check every existing image across all splits, including older records that
+    # only stored download_url. Moving an image never makes its link new again.
+    seen = {key for i in metadata["images"] for key in (i.get("source_key"), i.get("download_url")) if key}
+    seen_ids = {i["id"] for i in metadata["images"]}
+    records = []
+    if queries:
+        client = client or Openverse()
+        records = fetch_records(client, queries, count, progress)
+    sources = {}
+    duplicates = 0
+    for query, record in records:
+        key = record.get("url", "")
+        if key in seen or key in sources:
+            duplicates += 1
+            if key in sources and query not in sources[key]["queries"]:
+                sources[key]["queries"].append(query)
+            continue
+        sources[key] = {"record": record, "queries": [query]}
+    # Hash first so importing the same originals from another folder is a no-op.
+    failures = []
+    for path in local_paths:
+        progress(f"Reading local image… {path.name}")
+        try:
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            key = "local:" + digest
+            if key in seen or key in sources:
+                duplicates += 1
+                continue
+            sources[key] = {"path": path, "queries": []}
+        except OSError:
+            failures.append({"filename": path.name, "error": "Unreadable file"})
+    stage = Path(tempfile.mkdtemp(prefix=".collection-", dir=root))
+    added, moved = [], []
+    journal_written = False
+    try:
+        for index, (key, item) in enumerate(sources.items(), 1):
+            progress(f"Adding images… {index}/{len(sources)}")
+            record = item.get("record", {})
+            try:
+                source = item.get("path") or BytesIO(client.download(key))
+                with Image.open(source) as decoded:
+                    decoded.load()
+                    image = ImageOps.exif_transpose(decoded).convert("RGB")
+                    image_id = int.from_bytes(hashlib.sha256(key.encode()).digest()[:6], "big")
+                    if image_id in seen_ids:
+                        raise ValueError("Image identifier collision")
+                    filename = f"train/image-{image_id}-{uuid.uuid4().hex[:12]}.jpg"
+                    image.save(stage / Path(filename).name, quality=95)
+                    width, height = image.size
+                image_data = {"id": image_id, "filename": filename, "split": "train", "width": width, "height": height,
+                              "source_key": key, "queries": item["queries"],
+                              "primary_query": item["queries"][0] if item["queries"] else item["path"].name,
+                              "source": record.get("source", "Local folder"), "title": record.get("title", ""),
+                              "download_url": record.get("url"), "openverse_id": record.get("id"),
+                              "landing_page_url": record.get("foreign_landing_url"),
+                              **{k: record.get(k) for k in ("creator", "creator_url", "license", "license_version", "license_url")}}
+                if "path" in item:
+                    image_data.update(original_filename=item["path"].name, original_path=str(item["path"]))
+                added.append(image_data)
+                seen_ids.add(image_id)
+            except (OSError, ValueError, requests.RequestException) as error:
+                failures.append({"filename": str(item.get("path", record.get("id", "image"))), "error": type(error).__name__})
+        if not added and not metadata["images"]:
+            raise ValueError(f"No usable images added ({len(failures)} failed); existing files preserved")
+        summary = {"requested": count + len(local_paths), "fetched": len(records), "duplicates": duplicates,
+                   "saved": len(added), "failed": len(failures), "shortfall": max(0, count-len(records)),
+                   "added_ids": [i["id"] for i in added]}
+        if not added:
+            return summary
+        metadata["images"].extend(added)
+        metadata.update(updated_at=timestamp(), collection=summary, failures=failures)
+        coco = copy.deepcopy(existing.coco) if existing else None
+        if coco is not None:
+            coco["images"] = [coco_image(i) for i in metadata["images"]]
+            coco["updated_at"] = metadata["updated_at"]
+        for image in added:
+            target = owned_path(root, image["filename"])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(stage / Path(image["filename"]).name, target)
+            moved.append(target)
+        # Once the journal exists, recovery owns the new files and rolls forward.
+        Dataset.write_state(root, metadata, coco)
+        journal_written = True
+        return summary
+    finally:
+        if not journal_written and not (root / ".update-journal.json").exists():
+            for path in moved:
+                path.unlink(missing_ok=True)
+        shutil.rmtree(stage, ignore_errors=True)
 
 
 class Openverse:
@@ -67,73 +193,6 @@ def fetch_records(client, queries, count, progress):
 
 
 def collect(root, name, queries, count, client=None, progress=lambda _: None):
-    root = Path(root).expanduser().resolve()
-    if not name.strip() or count < 1 or not queries:
-        raise ValueError("Enter a name, a positive image count, and at least one query")
-    root.mkdir(parents=True, exist_ok=True)
-    Dataset.recover(root)
-    if (root / "annotations.coco.json").exists():
-        raise ValueError("This dataset is labeled; images cannot be added or replaced")
-    old = read_json(root / "metadata.json") if (root / "metadata.json").exists() else {"images": []}
-    for image in old["images"]:
-        owned_path(root, image["filename"])
-    client = client or Openverse()
-    progress("Running queries…")
-    records = fetch_records(client, queries, count, progress)
-    unique = {}
-    for query, record in records:
-        url = record.get("url", "")
-        if url not in unique:
-            unique[url] = {"record": record, "queries": []}
-        if query not in unique[url]["queries"]:
-            unique[url]["queries"].append(query)
-    images, failures, moved = [], [], []
-    committed = False
-    stage = Path(tempfile.mkdtemp(prefix=".collection-", dir=root))
-    try:
-        for index, (url, item) in enumerate(unique.items(), 1):
-            progress(f"Downloading images… {index}/{len(unique)}")
-            record = item["record"]
-            try:
-                data = client.download(url)
-                with Image.open(BytesIO(data)) as decoded:
-                    decoded.load()
-                    image = ImageOps.exif_transpose(decoded).convert("RGB")
-                    # IDs depend only on exact URL, never image contents or filename.
-                    image_id = int.from_bytes(hashlib.sha256(url.encode()).digest()[:6], "big")
-                    filename = f"image-{image_id}-{uuid.uuid4().hex[:12]}.jpg"
-                    image.save(stage / filename, quality=95)
-                    width, height = image.size
-                images.append({"id": image_id, "filename": filename, "width": width, "height": height,
-                               "download_url": url, "openverse_id": record.get("id"),
-                               "landing_page_url": record.get("foreign_landing_url"),
-                               "primary_query": item["queries"][0], "queries": item["queries"],
-                               **{k: record.get(k) for k in ("title", "creator", "creator_url", "source", "license", "license_version", "license_url")}})
-            except (OSError, ValueError, requests.RequestException) as e:
-                failures.append({"openverse_id": record.get("id"), "error": type(e).__name__})
-        if not images:
-            raise ValueError(f"No usable images saved ({len(failures)} failed downloads); previous collection preserved")
-        summary = {"requested": count, "fetched": len(records), "duplicates": len(records)-len(unique),
-                   "saved": len(images), "failed": len(failures), "shortfall": max(0, count-len(records))}
-        now = timestamp()
-        created = dataset_dates(root, old)[0] if (root / "metadata.json").exists() else now
-        metadata = {"version": 1, "name": name.strip(), "created_at": created, "updated_at": now,
-                    "images": images, "collection": summary, "failures": failures}
-        for image in images:
-            target = root / image["filename"]
-            os.replace(stage / image["filename"], target)
-            moved.append(target)
-        atomic_json(root / "metadata.json", metadata)
-        committed = True
-        # The new metadata is the commit point. Cleanup touches only prior owned files.
-        for image in old["images"]:
-            try:
-                owned_path(root, image["filename"]).unlink(missing_ok=True)
-            except OSError:
-                pass
-        return summary
-    finally:
-        if not committed:
-            for path in moved:
-                path.unlink(missing_ok=True)
-        shutil.rmtree(stage, ignore_errors=True)
+    """Compatibility entry point; collection now appends and skips existing links."""
+    summary = add_images(root, name, queries, count, client=client, progress=progress)
+    return {key: value for key, value in summary.items() if key != "added_ids"}

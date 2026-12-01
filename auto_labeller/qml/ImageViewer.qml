@@ -11,6 +11,7 @@ Rectangle {
     property bool annotationMode: false
     property bool adding: false
     property bool panning: false
+    property string samTool: ""
     property int selectedBox: -1
     property real zoom: 1
     property real minimumZoom: 1
@@ -21,6 +22,8 @@ Rectangle {
     property string nextBoxColor: "#65e6b4"
     property var imageIdentity: currentImage.id
     signal boxCommitted(int boxId, real x, real y, real width, real height, string color)
+    signal pointRequested(real x, real y)
+    signal exampleRequested(real x, real y, real width, real height)
     onImageIdentityChanged: {
         selectedBox = -1
         preview = null
@@ -134,7 +137,7 @@ Rectangle {
                 objectName: "boxPointer"
                 anchors.fill: parent
                 enabled: viewer.annotationMode && !viewer.panning && photo.ready
-                cursorShape: viewer.adding ? Qt.CrossCursor : Qt.ArrowCursor
+                cursorShape: viewer.adding || viewer.samTool !== "" ? Qt.CrossCursor : Qt.ArrowCursor
                 property bool editing: false
                 property bool isNew: false
                 property int handle: -1
@@ -162,10 +165,12 @@ Rectangle {
                     overlay.requestPaint()
                 }
                 onPressed: function(mouse) {
+                    viewer.forceActiveFocus()
                     const p = pos(mouse)
                     editing = false
-                    isNew = viewer.adding
+                    isNew = viewer.adding || viewer.samTool === "example"
                     handle = -1
+                    if (viewer.samTool === "point") { start = p; return }
                     if (isNew) {
                         viewer.selectedBox = -1
                         start = p
@@ -210,10 +215,18 @@ Rectangle {
                     if (pressed && editing) updatePreview(mouse)
                 }
                 onReleased: function(mouse) {
+                    if (viewer.samTool === "point") {
+                        const point = pos(mouse)
+                        if (Math.hypot(point[0]-start[0], point[1]-start[1]) * imageRect.sx < 5)
+                            viewer.pointRequested(Math.min(viewer.currentImage.width-1, point[0]), Math.min(viewer.currentImage.height-1, point[1]))
+                        return
+                    }
                     if (editing) updatePreview(mouse)
                     if (editing && viewer.preview && viewer.preview[2]*imageRect.sx>2 && viewer.preview[3]*imageRect.sy>2) {
                         const b = viewer.preview
-                        if (isNew || b.some((value, i) => Math.abs(value - original[i]) > 0.000001))
+                        if (viewer.samTool === "example")
+                            viewer.exampleRequested(b[0],b[1],b[2],b[3])
+                        else if (isNew || b.some((value, i) => Math.abs(value - original[i]) > 0.000001))
                             viewer.boxCommitted(isNew ? -1 : viewer.selectedBox, b[0],b[1],b[2],b[3],viewer.previewColor)
                     }
                     viewer.preview = null

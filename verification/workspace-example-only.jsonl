@@ -1,0 +1,2 @@
+{"python": "3.14.4", "device_requested": "cuda", "dtype": "float16", "packages": {"torch": "2.15.0", "torchvision": "0.29.2", "transformers": "5.24.1", "huggingface-hub": "2.5.0", "safetensors": "0.8.0"}}
+{"success": true, "model_device": "cuda:0", "candidates": 200, "synthetic_image": false, "prompt_kind": "example", "boxes_above_threshold": [[678.5, 344.75, 946.5, 634.0], [106.25, 339.25, 364.25, 662.0], [229.25, 60.9375, 430.75, 495.75], [586.0, 78.0625, 849.0, 471.5], [366.0, 262.5, 695.0, 658.5]], "qt_worker": true, "event_loop_ticks": 454}

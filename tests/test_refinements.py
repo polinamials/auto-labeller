@@ -108,9 +108,9 @@ def test_review_multiselection_zoom_and_scroll(qtbot, tmp_path):
     qtbot.waitUntil(lambda: window.property('reviewDetail'))
     qtbot.waitUntil(lambda: item('editorImage').property('ready'))
     viewer = item('imageViewer')
-    assert not viewer.property('annotationMode')
-    assert not item('addBox').property('visible')
-    assert item('boxPointer').property('enabled') is False
+    assert viewer.property('annotationMode')
+    assert item('addBox').property('visible')
+    assert item('boxPointer').property('enabled') is True
     click('zoomIn')
     assert viewer.property('zoom') == pytest.approx(1.25)
     position = viewer.mapToScene(QPointF(viewer.property('width')/2, viewer.property('height')/2))
@@ -148,7 +148,6 @@ def test_review_multiselection_zoom_and_scroll(qtbot, tmp_path):
     before = grid.property('contentY')
     assert before > 0
     click('reviewDelete')
-    QMetaObject.invokeMethod(item('deleteImageDialog'), 'accept')
     qtbot.waitUntil(lambda: len(backend.state['images']) == 38)
     qtbot.wait(100)
     assert grid.property('contentY') == pytest.approx(before, abs=1)
@@ -161,7 +160,6 @@ def test_review_multiselection_zoom_and_scroll(qtbot, tmp_path):
     backend.reviewSelect(18, True, False)
     before_offset = grid.property('contentY') - grid.property('originY')
     click('reviewDelete')
-    QMetaObject.invokeMethod(item('deleteImageDialog'), 'accept')
     qtbot.waitUntil(lambda: len(backend.state['images']) == 36)
     qtbot.wait(100)
     assert grid.property('contentY') - grid.property('originY') == pytest.approx(before_offset, abs=1)
@@ -177,6 +175,9 @@ def test_annotation_persistent_add_handles_and_zoom(qtbot, tmp_path):
     app, engine, window, item, click, errors = ui(qtbot, backend)
     backend.registry.register(Dataset(root))
     backend.openDataset(str(root))
+    assert not window.property('reviewDetail')
+    qtbot.wait(100)
+    click('reviewTile_0', double=True)
     qtbot.waitUntil(lambda: item('editorImage').property('ready'))
     viewer = item('imageViewer')
     rect = item('renderedImageRect')
@@ -228,6 +229,9 @@ def test_annotation_persistent_add_handles_and_zoom(qtbot, tmp_path):
         app.processEvents()
     assert viewer.property('zoom') > previous_zoom
     assert len(backend.dataset.undo_stack) == history
+    # Ensure horizontal overflow at this workspace's current aspect ratio.
+    while pan.property('contentWidth') <= pan.property('width'):
+        click('zoomIn')
     click('panImage')
     assert viewer.property('panning')
     assert pan.property('interactive')

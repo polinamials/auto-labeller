@@ -40,23 +40,21 @@ def test_qml_workflow_and_pointer_edits(qtbot, tmp_path):
 
     click("newDataset")
     assert backend.state["page"] == "collect"
-    assert not item("collectionNext").property("enabled")
+    assert not item("searchButton").property("enabled")
     for name, value in [("datasetName", "UI screws"), ("imageCount", "8"), ("saveFolder", str(tmp_path / "dataset")), ("queries", "screw\nfastener")]:
         item(name).setProperty("text", value)
     click("searchButton"); wait_job()
     assert len(backend.state["images"]) == 6
     old = [i["filename"] for i in backend.dataset.metadata["images"]]
+    assert backend.state["page"] == "workspace"
+    click("addMoreImages")
     click("searchButton"); wait_job()
-    assert not any((backend.dataset.root / p).exists() for p in old)
-    click("collectionNext")
-    assert backend.state["page"] == "review"
+    assert all((backend.dataset.root / p).exists() for p in old)
+    assert len(backend.state["images"]) == 6
+    backend.select(0)
     removed = backend.state["current"]
     click("reviewDelete")
-    dialog = item("deleteImageDialog")
-    assert dialog.property("visible")
-    # Accept the actual confirmation dialog through its QML method.
-    from PySide6.QtCore import QMetaObject
-    QMetaObject.invokeMethod(dialog, "accept")
+    assert window.findChild(QObject, "deleteImageDialog") is None
     qtbot.waitUntil(lambda: len(backend.state["images"]) == 5)
     assert not (backend.dataset.root / removed["filename"]).exists()
     qtbot.wait(300)
@@ -65,10 +63,10 @@ def test_qml_workflow_and_pointer_edits(qtbot, tmp_path):
     click("autoLabel"); wait_job()
     assert backend.state["labeled"]
     assert backend.dataset.coco["categories"] == [{"id": 1, "name": "fastener"}]
-    click("labelNext")
-    assert backend.state["page"] == "editor"
+    assert backend.state["page"] == "workspace"
     black = next(n for n, i in enumerate(backend.state["images"]) if i["openverse_id"] == "black")
     backend.select(black)
+    window.setProperty("reviewDetail", True)
     qtbot.waitUntil(lambda: item("editorImage").property("ready"))
     qtbot.wait(200)
     assert backend.state["boxes"] == []
@@ -84,6 +82,7 @@ def test_qml_workflow_and_pointer_edits(qtbot, tmp_path):
         QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point(*b), 30)
         app.processEvents()
 
+    initial_history = len(backend.dataset.undo_stack)
     click("addBox")
     drag((20, 15), (90, 75))
     assert len(backend.state["boxes"]) == 1
@@ -96,7 +95,7 @@ def test_qml_workflow_and_pointer_edits(qtbot, tmp_path):
     drag((90, 75), (120, 90))
     resized = copy.deepcopy(backend.state["boxes"])
     assert resized[0]["bbox"] == pytest.approx([20, 15, 100, 75], abs=1)
-    assert len(backend.dataset.undo_stack) == 2
+    assert len(backend.dataset.undo_stack) == initial_history + 2
     click("deleteBox")
     assert backend.state["boxes"] == []
     click("undo"); assert backend.state["boxes"] == resized
@@ -110,7 +109,7 @@ def test_qml_workflow_and_pointer_edits(qtbot, tmp_path):
     screenshot = Path("verification/stub-editor.png")
     assert window.grabWindow().save(str(screenshot))
     removed = backend.state["current"]
-    click("editorDeleteImage"); QMetaObject.invokeMethod(dialog, "accept")
+    click("reviewDelete")
     assert removed["id"] not in [i["id"] for i in backend.dataset.coco["images"]]
     assert not (backend.dataset.root / removed["filename"]).exists()
     qtbot.wait(300)
@@ -133,7 +132,7 @@ a,e,b=create_app(backend=b)
 b.navigate("manage")
 assert b.state["cards"][0]["count"] == 4
 b.openDataset(b.state["cards"][0]["path"])
-assert b.state["page"] == "editor" and len(b.state["images"]) == 4
+assert b.state["page"] == "workspace" and len(b.state["images"]) == 4
 QTimer.singleShot(100,a.quit)
 a.exec()
 print("Restart and reopen passed")
