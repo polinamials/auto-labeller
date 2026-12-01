@@ -102,7 +102,7 @@ def add_images(root, name, queries=(), count=0, local_folder=None, client=None, 
                     filename = f"train/image-{image_id}-{uuid.uuid4().hex[:12]}.jpg"
                     image.save(stage / Path(filename).name, quality=95)
                     width, height = image.size
-                image_data = {"id": image_id, "filename": filename, "split": "train", "width": width, "height": height,
+                image_data = {"id": image_id, "filename": filename, "split": "train", "added_at": timestamp(), "width": width, "height": height,
                               "source_key": key, "queries": item["queries"],
                               "primary_query": item["queries"][0] if item["queries"] else item["path"].name,
                               "source": record.get("source", "Local folder"), "title": record.get("title", ""),

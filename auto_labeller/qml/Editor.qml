@@ -26,27 +26,31 @@ ColumnLayout {
         spacing: 16
         ColumnLayout {
             Layout.preferredWidth: 170; Layout.fillHeight: true
-            Label { text: "Images · " + editor.viewState.images.length; font.bold: true }
+            Label { text: "Images · " + editor.viewState.visibleCount; font.bold: true }
             ListView {
                 id: thumbnails
                 objectName: editor.annotationMode ? "editorThumbnails" : "reviewThumbnails"
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 6
                 model: backend.imagesModel
-                currentIndex: editor.viewState.index
+                currentIndex: editor.viewState.visibleIndex
                 ScrollBar.vertical: ScrollBar {}
                 delegate: ItemDelegate {
                     required property var imageData
                     required property int index
                     width: ListView.view.width; height: 136
-                    highlighted: editor.viewState.index === index
-                    onClicked: backend.select(index)
+                    highlighted: editor.viewState.current.id === imageData.id
+                    onClicked: backend.select(imageData.dataset_index)
                     contentItem: ColumnLayout {
                         Item {
                             Layout.fillWidth: true; Layout.fillHeight: true
                             Image { source: imageData.url; anchors.fill: parent; fillMode: Image.PreserveAspectFit; asynchronous: true }
-                            SplitBadge { split: imageData.split || "train"; anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 3 }
+                            Row {
+                                anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 3; spacing: 4
+                                SplitBadge { split: imageData.split || "train" }
+                                AnnotationBadge { boxCount: imageData.box_count }
+                            }
                         }
-                        Label { text: editor.annotationMode ? imageData.box_count + " boxes" : imageData.primary_query; elide: Text.ElideRight; Layout.fillWidth: true }
+                        Label { text: imageData.display_name; elide: Text.ElideRight; Layout.fillWidth: true }
                     }
                 }
             }
@@ -108,9 +112,9 @@ ColumnLayout {
                 onExampleRequested: function(x, y, width, height) { backend.samExample(x, y, width, height, editor.promptText, editor.className) }
             }
             RowLayout {
-                ActionButton { objectName: "previousImage"; text: "Previous"; iconName: "arrow_back"; enabled: editor.viewState.index > 0; onClicked: backend.select(editor.viewState.index-1) }
-                Label { text: editor.viewState.index >= 0 ? (editor.viewState.index+1) + " / " + editor.viewState.images.length : "0 / 0"; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
-                ActionButton { objectName: "nextImage"; text: "Next"; iconName: "arrow_forward"; enabled: editor.viewState.index >= 0 && editor.viewState.index < editor.viewState.images.length-1; onClicked: backend.select(editor.viewState.index+1) }
+                ActionButton { objectName: "previousImage"; text: "Previous"; iconName: "arrow_back"; enabled: editor.viewState.visibleIndex > 0; onClicked: backend.selectVisible(editor.viewState.visibleIndex-1) }
+                Label { text: editor.viewState.visibleIndex >= 0 ? (editor.viewState.visibleIndex+1) + " / " + editor.viewState.visibleCount : "Outside filters"; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
+                ActionButton { objectName: "nextImage"; text: "Next"; iconName: "arrow_forward"; enabled: editor.viewState.visibleCount > 0 && editor.viewState.visibleIndex < editor.viewState.visibleCount-1; onClicked: backend.selectVisible(editor.viewState.visibleIndex+1) }
             }
         }
         ColumnLayout {

@@ -203,8 +203,8 @@ ApplicationWindow {
                 TextField { id: prompts; objectName: "samPrompts"; Layout.fillWidth: true; placeholderText: "SAM 3 prompts, comma-separated (e.g. apple, red apple)" }
                 ComboBox {
                     id: labelScope; objectName: "labelScope"; Layout.preferredWidth: 180
-                    model: win.reviewDetail ? ["This image", "All images (" + win.s.images.length + ")"] : win.s.selectedCount > 0 ? ["Selected (" + win.s.selectedCount + ")", "All images (" + win.s.images.length + ")"] : ["All images (" + win.s.images.length + ")"]
-                    property string scope: currentIndex === 1 || (!win.reviewDetail && win.s.selectedCount === 0) ? "all" : win.reviewDetail ? "current" : "selected"
+                    model: win.reviewDetail ? ["This image", "All images (" + win.s.images.length + ")"] : win.s.selectedCount > 0 ? ["Selected (" + win.s.selectedCount + ")", "All images (" + win.s.images.length + ")"] : ["Shown images (" + win.s.visibleCount + ")", "All images (" + win.s.images.length + ")"]
+                    property string scope: currentIndex === 1 ? "all" : win.reviewDetail ? "current" : win.s.selectedCount > 0 ? "selected" : "visible"
                 }
                 ActionButton { objectName: "autoLabel"; text: "Auto-label"; iconName: "auto_awesome"; enabled: win.s.images.length > 0 && prompts.text.trim().length > 0 && objectClass.text.trim().length > 0; onClicked: backend.autoLabel(prompts.text, objectClass.text, labelScope.scope) }
             }
@@ -218,6 +218,7 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
             }
             Label { text: win.reviewDetail ? "Auto-label replaces boxes for the chosen scope. Click and example tools add boxes to the open image." : "Ctrl+click to select multiple · Shift+click for a range · Double-click to edit · Auto-label replaces boxes only for the chosen scope"; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: 12 }
+            ImageFilters { viewState: win.s; visible: !win.reviewDetail; enabled: !win.s.busy; Layout.fillWidth: true }
             GridView {
                 id: reviewGrid; objectName: "reviewGrid"; visible: !win.reviewDetail
                 Layout.fillWidth: true; Layout.fillHeight: true
@@ -233,18 +234,21 @@ ApplicationWindow {
                         Item {
                             Layout.fillWidth: true; Layout.fillHeight: true
                             Image { anchors.fill: parent; source: imageData.url; fillMode: Image.PreserveAspectFit; asynchronous: true }
-                            SplitBadge { objectName: "splitTag_" + index; split: imageData.split || "train"; anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 3 }
+                            Row {
+                                anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 3; spacing: 4
+                                SplitBadge { objectName: "splitTag_" + index; split: imageData.split || "train" }
+                                AnnotationBadge { objectName: "annotationTag_" + index; boxCount: imageData.box_count }
+                            }
                         }
-                        Label { text: imageData.original_filename || imageData.primary_query || imageData.filename; elide: Text.ElideRight; Layout.fillWidth: true }
-                        Label { text: imageData.box_count + " boxes"; font.pixelSize: 12 }
+                        Label { text: imageData.display_name; elide: Text.ElideRight; Layout.fillWidth: true }
                     }
                     MouseArea {
                         anchors.fill: parent
                         onClicked: function(mouse) { reviewGrid.forceActiveFocus(); backend.reviewSelect(index, !!(mouse.modifiers & Qt.ControlModifier), !!(mouse.modifiers & Qt.ShiftModifier)) }
-                        onDoubleClicked: { reviewGrid.forceActiveFocus(); backend.select(index); win.savedReviewY = reviewGrid.contentY - reviewGrid.originY; win.reviewDetail = true }
+                        onDoubleClicked: { reviewGrid.forceActiveFocus(); backend.select(imageData.dataset_index); win.savedReviewY = reviewGrid.contentY - reviewGrid.originY; win.reviewDetail = true }
                     }
                 }
-                Label { anchors.centerIn: parent; visible: win.s.images.length === 0; text: "No images yet · use Add Images" }
+                Label { anchors.centerIn: parent; visible: win.s.visibleCount === 0; text: win.s.images.length === 0 ? "No images yet · use Add Images" : "No images match these filters · try Reset" }
             }
             Loader {
                 id: detailLoader

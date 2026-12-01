@@ -53,6 +53,8 @@ class Backend(QObject):
         self._selected_ids = set()
         self._selection_anchor = None
         self._images_model = ImageListModel(self)
+        self._view = self.default_view()
+        self._visible_images = []
         self._state = {"page": "main", "busy": False, "status": "", "error": "", "images": [], "cards": [],
                        "current": {}, "boxes": [], "labeled": False, "canUndo": False, "canRedo": False,
                        "index": -1, "selectedCount": 0, "selectedIndices": [], "categoryName": "object",
@@ -75,14 +77,60 @@ class Backend(QObject):
     def imagesModel(self):
         return self._images_model
 
+    @staticmethod
+    def default_view():
+        return {"sort": "added", "descending": False, "split": "all", "minimum": 0, "maximum": -1, "search": ""}
+
+    @Slot(str, bool, str, int, int, str)
+    def setImageView(self, sort, descending, split, minimum, maximum, search):
+        if self._state["busy"] or sort not in ("added", "name", "boxes", "resolution") or split not in ("all", "train", "valid", "test"):
+            return
+        self._view = dict(sort=sort, descending=descending, split=split, minimum=max(0, minimum), maximum=maximum, search=search)
+        self.refresh()
+
+    @Slot()
+    def resetImageView(self):
+        self._view = self.default_view()
+        self.refresh()
+
+    @Slot(int)
+    def selectVisible(self, index):
+        if 0 <= index < len(self._visible_images):
+            self.select(self._visible_images[index]["dataset_index"])
+
+    @Slot()
+    def selectShown(self):
+        if not self._state["busy"]:
+            self._selected_ids = {image["id"] for image in self._visible_images}
+            self.refresh()
+
     def refresh(self):
         if self.dataset:
             ids = {item["id"] for item in self.dataset.metadata["images"]}
             self._selected_ids.intersection_update(ids)
             images = []
-            for item in self.dataset.metadata["images"]:
-                images.append({**item, "url": QUrl.fromLocalFile(str(self.dataset.root / item["filename"])).toString(),
+            for position, item in enumerate(self.dataset.metadata["images"]):
+                images.append({**item, "dataset_index": position,
+                               "display_name": item.get("original_filename") or item.get("title") or Path(item["filename"]).name,
+                               "added_at": item.get("added_at") or self.dataset.metadata.get("created_at", ""), "url": QUrl.fromLocalFile(str(self.dataset.root / item["filename"])).toString(),
                                "box_count": len(self.dataset.boxes(item["id"])), "selected": item["id"] in self._selected_ids})
+            view = self._view
+            needle = view["search"].strip().casefold()
+            visible = [image for image in images
+                       if (view["split"] == "all" or image.get("split", "train") == view["split"])
+                       and image["box_count"] >= view["minimum"]
+                       and (view["maximum"] < 0 or image["box_count"] <= view["maximum"])
+                       and (not needle or needle in " ".join(str(image.get(key, "")) for key in
+                            ("display_name", "filename", "primary_query", "queries", "creator", "source")).casefold())]
+            key = {"added": lambda i: (i["added_at"], i["dataset_index"]),
+                   "name": lambda i: (i["display_name"].casefold(), i["dataset_index"]),
+                   "boxes": lambda i: (i["box_count"], i["dataset_index"]),
+                   "resolution": lambda i: (i["width"] * i["height"], i["dataset_index"])}[view["sort"]]
+            visible.sort(key=key, reverse=view["descending"])
+            self._selected_ids.intersection_update(image["id"] for image in visible)
+            for image in images:
+                image["selected"] = image["id"] in self._selected_ids
+            self._visible_images = visible
             self.index = min(self.index, len(images)-1)
             current = images[self.index] if self.index >= 0 else {}
             self._state.update(images=images, current=current, index=self.index,
@@ -97,7 +145,12 @@ class Backend(QObject):
             self._state.update(images=[], current={}, boxes=[], labeled=False, index=-1, canUndo=False, canRedo=False,
                                selectedCount=0, selectedIndices=[], categoryName="object")
             self._state["splitCounts"] = {"train": 0, "valid": 0, "test": 0}
-        self._images_model.update(self._state["images"])
+            self._visible_images = []
+        current_id = self._state["current"].get("id")
+        self._state.update(imageView=dict(self._view), visibleCount=len(self._visible_images),
+                           visibleIndex=next((n for n, i in enumerate(self._visible_images) if i["id"] == current_id), -1),
+                           maxBoxCount=max((i["box_count"] for i in self._state["images"]), default=0))
+        self._images_model.update(self._visible_images)
         try:
             self._state["cards"] = self.registry.cards()
         except Exception as e:
@@ -144,6 +197,7 @@ class Backend(QObject):
             self._selected_ids = previous_ids
             self._selection_anchor = next(iter(self._selected_ids), None)
             if kind == "collect":
+                self._view = self.default_view()
                 self._selected_ids = set(result["added_ids"])
                 if result["added_ids"]:
                     self.index = next(n for n, image in enumerate(images) if image["id"] == result["added_ids"][0])
@@ -253,6 +307,8 @@ class Backend(QObject):
         try:
             if scope == "selected":
                 image_ids = set(self._selected_ids)
+            elif scope == "visible":
+                image_ids = {image["id"] for image in self._visible_images}
             elif scope == "current":
                 image_ids = {self.dataset.metadata["images"][self.index]["id"]} if self.index >= 0 else set()
             elif scope == "all":
@@ -324,9 +380,9 @@ class Backend(QObject):
 
     @Slot(int, bool, bool)
     def reviewSelect(self, index, control, shift):
-        if self._state["busy"] or not self.dataset or not 0 <= index < len(self.dataset.metadata["images"]):
+        if self._state["busy"] or not self.dataset or not 0 <= index < len(self._visible_images):
             return
-        images = self.dataset.metadata["images"]
+        images = self._visible_images
         image_id = images[index]["id"]
         if shift:
             anchor = next((n for n, item in enumerate(images) if item["id"] == self._selection_anchor), index)
@@ -338,7 +394,7 @@ class Backend(QObject):
         else:
             self._selected_ids = {image_id}
             self._selection_anchor = image_id
-        self.index = index
+        self.index = images[index]["dataset_index"]
         self.refresh()
 
     @Slot(str)
@@ -348,6 +404,7 @@ class Backend(QObject):
         try:
             dataset = Dataset(root)
             self.dataset = dataset
+            self._view = self.default_view()
             self.index = 0 if dataset.metadata["images"] else -1
             self._selected_ids = {dataset.metadata["images"][0]["id"]} if self.index >= 0 else set()
             self._state.update(page="workspace", error="", status="", appendMode=False)
